@@ -1,0 +1,96 @@
+services:
+  mongodb:
+    image: mongo:8.0
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
+
+  blockchain:
+    build:
+      context: ./blockchain
+    command: ["npx", "hardhat", "node", "--hostname", "0.0.0.0"]
+    ports:
+      - "8545:8545"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8545',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',method:'eth_chainId',params:[],id:1})}).then(r=>r.ok?r.json():Promise.reject()).then(()=>process.exit(0)).catch(()=>process.exit(1))"
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
+  deploy-contract:
+    build:
+      context: ./blockchain
+    command: ["node", "scripts/docker-deploy.mjs"]
+    environment:
+      BLOCKCHAIN_RPC_URL: http://blockchain:8545
+      BLOCKCHAIN_PRIVATE_KEY: ${BLOCKCHAIN_PRIVATE_KEY:-0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80}
+      CONTRACT_ADDRESS_FILE: /deployment/contract-address
+    volumes:
+      - deployment-data:/deployment
+    depends_on:
+      blockchain:
+        condition: service_healthy
+    restart: "no"
+
+  backend:
+    build:
+      context: ./server
+    ports:
+      - "3000:3000"
+    environment:
+      PORT: 3000
+      MONGODB_URI: mongodb://mongodb:27017/hybriddoc
+      JWT_SECRET: ${JWT_SECRET:-hybriddoc-docker-local-secret}
+      JWT_EXPIRES_IN: 2h
+      MAX_FILE_SIZE_MB: 10
+      BLOCKCHAIN_RPC_URL: http://blockchain:8545
+      BLOCKCHAIN_PRIVATE_KEY: ${BLOCKCHAIN_PRIVATE_KEY:-0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80}
+      CONTRACT_ADDRESS_FILE: /deployment/contract-address
+    volumes:
+      - deployment-data:/deployment:ro
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      deploy-contract:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/health').then(r=>r.ok?process.exit(0):process.exit(1)).catch(()=>process.exit(1))"
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
+
+  frontend:
+    build:
+      context: ./client
+    ports:
+      - "5173:5173"
+    environment:
+      VITE_API_URL: http://localhost:3000/api
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  mongo-data:
+  deployment-data:

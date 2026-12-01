@@ -1,0 +1,31 @@
+# Dependencies
+node_modules/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+!.env.docker.example
+
+# Build / test output
+dist/
+coverage/
+
+# Hardhat generated files
+blockchain/artifacts/
+blockchain/cache/
+blockchain/types/
+
+# Operating system
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# IDE
+.vscode/
+.idea/
+
+# Hardhat / Ignition generated deployments
+blockchain/ignition/deployments/
